@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 _MODULE = "navigator"
 _MODULE_VERSION = "3.0.0"
 _SCHEMA_VER = "1.0"
+_RECONNECT_WAIT_S = 2  # pause between attempts to reach NATS (shortened in tests)
 _SUBJECT_PFX = "bastion.events.navigator"
 
 
@@ -408,6 +409,17 @@ def event_steward_purposes_updated(
     return ev
 
 
+def event_training_data_access_requested(tc: TraceContext, declared_purpose: str, tenant_id: str) -> NavigatorEvent:
+    """Emitted when documents are requested as training data, which needs human review (MR-04-002)."""
+    ev = _new_event(tc, "training_data_access_requested", "critical", "security", {
+        "declared_purpose": declared_purpose,
+        "tenant_id": tenant_id,
+    })
+    ev.status = "alert"
+    ev.action_taken = "alert_raised"
+    return ev
+
+
 def event_honey_token_retrieved(tc: TraceContext, token_id: str, document_id: str) -> NavigatorEvent:
     ev = _new_event(tc, "honey_token_retrieved", "critical", "security", {
         "honey_token_id": token_id,
@@ -443,6 +455,7 @@ class Publisher:
     def __init__(self, nats_url: str) -> None:
         self._url = nats_url
         self._nc = None
+        self._connecting = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._thread: Optional[threading.Thread] = None
         if nats_url:
@@ -452,16 +465,23 @@ class Publisher:
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._loop.run_forever, daemon=True, name="navigator-nats")
         self._thread.start()
-        asyncio.run_coroutine_threadsafe(self._connect(), self._loop)
+        self._connecting = asyncio.run_coroutine_threadsafe(self._connect(), self._loop)
 
     async def _connect(self) -> None:
         try:
             import nats
+
+            # nats-py accepts only coroutine functions as callbacks and refuses to connect otherwise.
+            async def on_error(exc: Exception) -> None:
+                log.warning("[navigator-events] nats error: %s", exc)
+
             self._nc = await nats.connect(
                 self._url,
-                max_reconnect_attempts=5,
-                reconnect_time_wait=2,
-                error_cb=lambda e: log.warning("[navigator-events] nats error: %s", e),
+                # Keep trying for as long as the process runs, including the first connection (connect()
+                # does not return until it succeeds): giving up would silence events until a restart.
+                max_reconnect_attempts=-1,
+                reconnect_time_wait=_RECONNECT_WAIT_S,
+                error_cb=on_error,
             )
         except Exception as exc:
             log.warning("[navigator-events] nats unavailable (%s), events disabled", exc)
@@ -482,5 +502,19 @@ class Publisher:
             log.debug("[navigator-events] publish failed: %s", exc)
 
     def close(self) -> None:
-        if self._nc and self._loop:
-            asyncio.run_coroutine_threadsafe(self._nc.drain(), self._loop)
+        if not self._loop:
+            return
+        if self._nc:
+            asyncio.run_coroutine_threadsafe(self._shutdown(), self._loop)
+        elif self._connecting:
+            self._connecting.cancel()  # still waiting for the first connection
+
+    async def _shutdown(self) -> None:
+        try:
+            # Draining needs a connection; without one, just stop retrying.
+            if self._nc.is_connected:
+                await self._nc.drain()
+            else:
+                await self._nc.close()
+        except Exception as exc:
+            log.debug("[navigator-events] close failed: %s", exc)

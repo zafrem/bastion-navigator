@@ -29,6 +29,7 @@ from .events import (
     Publisher, TraceContext,
     event_chunk_retrieved, event_query_routed,
     event_search_iteration, event_loop_completed,
+    event_training_data_access_requested,
     event_purpose_filtered, event_chunk_stale, event_query_transformed,
     event_document_reindexed, event_sub_queries_decomposed,
     event_steward_purposes_updated, event_exception_applied,
@@ -159,14 +160,7 @@ class Orchestrator:
 
         # MR-04-002: raise CRITICAL event if purpose=training_data (requires human review).
         if req.purpose == "training_data" and self._publisher:
-            from .events import _new_event
-            ev = _new_event(tc, "training_data_access_requested", "critical", "security", {
-                "declared_purpose": req.purpose,
-                "tenant_id": req.tenant_id,
-            })
-            ev.status = "alert"
-            ev.action_taken = "alert_raised"
-            self._publisher.publish(ev)
+            self._publisher.publish(event_training_data_access_requested(tc, req.purpose, req.tenant_id))
 
         # MR-02-001 applied to query: rewrite tokens before embedding.
         query_for_embed = (
