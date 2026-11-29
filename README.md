@@ -74,6 +74,15 @@ The `NAVIGATOR_VAULT_AUTH_TOKEN` environment variable is used when neither is se
 
 The Go server (`navigator-cli server`) behaves the same way. Its search request carries the user as flat fields: `user_id`, `department`, `roles` and an optional `allowed_categories` that can only narrow Vault's answer. Permissions are cached for `vault.permission_ttl` when `vault.cache_permissions` is true, keyed by tenant, user, department and roles, so a revocation in Vault takes effect once the entry expires. A request Vault denies returns no results with `strategy: "denied"` and never reaches the embedder or vector store. `vault.enabled: true` with an empty `vault.endpoint` is refused at startup instead of silently turning filtering off.
 
+## Events
+
+Navigator publishes its events to NATS at `events.nats_url`, where Tracker reads them. The shipped config points at `nats://nats:4222`, the Docker host name. If NATS is not reachable it keeps retrying, and searches are not affected. Set the URL to `""` to publish nothing.
+
+## Known gaps
+
+- `events.enabled` is accepted in the config but not read: only an empty `events.nats_url` turns events off.
+- The token rewriter recognises tokens such as `KR_NAME_4d9e1b`. Vault currently issues `TOK:…` tokens, which it does not match, so they pass through unchanged. `token_rewriter.token_pattern` overrides the pattern, but it needs two groups: a token kind and a six-digit hex suffix.
+
 ## Authenticating callers
 
 Navigator acts on the tenant, user, department and roles a caller asserts, so *who may call it* is the control that matters. Set a shared bearer token:
