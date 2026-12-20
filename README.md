@@ -153,3 +153,7 @@ federation:
 
 ## License
 Apache License 2.0
+
+---
+
+References: [Hybrid Reranking](https://codeforlife.dev/bastion-rag-3-navigator-hybrid-reranking/) ([KO](https://codeforlife.dev/bastion-rag-3-navigator-%ed%95%98%ec%9d%b4%eb%b8%8c%eb%a6%ac%eb%93%9c-%eb%a6%ac%eb%9e%ad%ed%82%b9/)) · [Logical Partitioning](https://codeforlife.dev/bastion-rag-3-navigator-logical-partitioning/) ([KO](https://codeforlife.dev/bastion-rag-3-navigator-%eb%85%bc%eb%a6%ac%ec%a0%81-%ed%8c%8c%ed%8b%b0%ec%85%94%eb%8b%9d/)) · [Bastion-RAG](https://codeforlife.dev/bastion-project-security-rag/) · [codeforlife.dev](https://codeforlife.dev/)
